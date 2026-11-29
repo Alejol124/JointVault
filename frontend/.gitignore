@@ -1,0 +1,4 @@
+# Sample photos are personal pictures used only by the simulated backend.
+# They stay out of Git; delete these lines if you want to version them.
+src/assets/sample-photos/*
+!src/assets/sample-photos/README.md
