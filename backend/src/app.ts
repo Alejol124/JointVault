@@ -5,6 +5,7 @@ import { AppError } from './utils/AppError.js';
 import characterRouter from './modules/characters/character.route.js';
 import ArcRouter from './modules/arcs/arc.route.js';
 import productLineRouter from './modules/product-lines/product-line.route.js';
+import figureRouter from './modules/figures/figure.route.js';
 
 const app = new Hono();
 
@@ -16,6 +17,7 @@ app.route("/api/franchises", franchiseRouter);
 app.route("/api/characters", characterRouter);
 app.route("/api/arcs", ArcRouter)
 app.route("/api/product-lines", productLineRouter);
+app.route("/api/figures", figureRouter)
 
 // non-existent routes handler (404)
 app.notFound((c) => {
