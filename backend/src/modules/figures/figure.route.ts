@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { FigureRepository } from "./figures.repository.js";
+import { FigureRepository } from "./figure.repository.js";
 import { FigureService } from "./figure.service.js";
 import { FigureController } from "./figure.controller.js";
 import { validateJson, validateParams } from "../../middlewares/validator.js"

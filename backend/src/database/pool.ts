@@ -1,6 +1,10 @@
-import { Pool } from "pg";
+import { Pool, types } from "pg";
+// 1082 es el OID interno de PostgreSQL para el tipo DATE
 import { appConfig } from "../config/env.js";
 const { PGUSER, PGPASSWORD, PGDATABASE, PGHOST, PGPORT } = appConfig;
+
+
+types.setTypeParser(types.builtins.DATE, (val) => val);
 
 const pool = new Pool({
     user: PGUSER,

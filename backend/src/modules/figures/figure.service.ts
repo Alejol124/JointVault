@@ -1,6 +1,6 @@
-import type { Figure, FigureRepository, IFigureRepository } from "./figures.repository.js";
-import { AppError } from "../../utils/AppError.js";
-import { handleDatabaseError } from "../../utils/dbErrorHandler.js";
+import type { Figure, IFigureRepository } from "./figure.repository.js";
+// import { AppError } from "../../utils/AppError.js";
+// import { handleDatabaseError } from "../../utils/dbErrorHandler.js";
 
 export class FigureService {
 
