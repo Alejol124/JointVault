@@ -49,4 +49,5 @@ export class FigureController {
         const deleted = await this.figureService.delete(id);
         return c.json(deleted, 200);
     }
+
 }

@@ -4,7 +4,6 @@ import type { QueryResultRow } from "pg";
 import { type AcquisitionStatus, type CommercialStatus, type PurchasePriority } from "../../types/statusFigures.js"
 import type { CreateFigureDTO, UpdateFigureDTO, FigureFilters, FigureSort } from "../../validator/figure.validator.js";
 
-// Write model: exactly the columns of the figures table
 export interface Figure extends QueryResultRow {
     id: number;
     name: string;
@@ -25,16 +24,21 @@ export interface Figure extends QueryResultRow {
     is_archived: boolean;
 }
 
-// Read model: what lists and the figure page need (names + aggregates)
-export type FigureSummary = Figure & {
+// What the SQL returns: names + aggregates + the storage_key of the primary photo
+export type FigureSummaryRow = Figure & {
     franchise_name: string;
     character_name: string;
     product_line_name: string | null;
     arc_name: string | null;
-    primary_photo_url: string | null;
+    primary_photo_key: string | null;
     accessory_count: number;
     total_spent: number;
     total_saved: number;
+};
+
+// Read model sent to the client: the key becomes a URL (built in the service with photoUrl)
+export type FigureSummary = Omit<FigureSummaryRow, "primary_photo_key"> & {
+    primary_photo_url: string | null;
 };
 
 // Shared SELECT ... FROM ... JOIN for every read. Each method only appends WHERE/ORDER BY.
@@ -62,8 +66,9 @@ const SUMMARY_SELECT = `
         f.purchase_order,
         f.personal_notes,
         f.is_archived,
-        -- TODO (figure_photos module): build the public URL of the primary photo
-        NULL::text AS primary_photo_url,
+        -- At most one row thanks to the partial unique index idx_figure_primary_photo,
+        -- so this JOIN never duplicates a figure
+        pp.storage_key AS primary_photo_key,
         (SELECT COUNT(*)::int FROM figure_accessories fa WHERE fa.figure_id = f.id) AS accessory_count,
         -- TODO (finances module): SUM of expenses / savings of this figure
         0 AS total_spent,
@@ -73,6 +78,7 @@ const SUMMARY_SELECT = `
     JOIN characters c ON c.id = f.character_id
     LEFT JOIN product_lines pl ON pl.id = f.product_line_id
     LEFT JOIN arcs a ON a.id = f.arc_id
+    LEFT JOIN figure_photos pp ON pp.figure_id = f.id AND pp.is_primary
 `;
 
 // Whitelist: the client picks a key, never raw SQL
@@ -118,9 +124,14 @@ function escapeLike(text: string): string {
     return text.replace(/[\\%_]/g, (ch) => `\\${ch}`);
 }
 
-export interface IFigureRepository {
-    getAll(filters: FigureFilters): Promise<FigureSummary[]>;
-    getById(id: number): Promise<FigureSummary | null>;
+/** Small interface for other modules that only need to know if a figure exists (like IArcChecker). */
+export interface IFigureChecker {
+    exists(id: number): Promise<boolean>;
+}
+
+export interface IFigureRepository extends IFigureChecker {
+    getAll(filters: FigureFilters): Promise<FigureSummaryRow[]>;
+    getById(id: number): Promise<FigureSummaryRow | null>;
     create(dto: CreateFigureDTO): Promise<Figure | null>;
     update(id: number, dto: UpdateFigureDTO): Promise<Figure | null>;
     setArchived(id: number, isArchived: boolean): Promise<Figure | null>;
@@ -128,7 +139,15 @@ export interface IFigureRepository {
 }
 
 export class FigureRepository implements IFigureRepository {
-    async getAll(filters: FigureFilters): Promise<FigureSummary[]> {
+    async exists(id: number): Promise<boolean> {
+        const result = await pool.query<{ exists: boolean }>(
+            `SELECT EXISTS (SELECT 1 FROM figures WHERE id = $1) AS exists;`,
+            [id]
+        );
+        return result.rows[0]?.exists ?? false;
+    }
+
+    async getAll(filters: FigureFilters): Promise<FigureSummaryRow[]> {
         const where: string[] = [filters.archived ? `f.is_archived` : `NOT f.is_archived`];
         const values: unknown[] = [];
 
@@ -151,7 +170,7 @@ export class FigureRepository implements IFigureRepository {
             where.push(`(f.name ILIKE ${p} OR fr.name ILIKE ${p} OR c.name ILIKE ${p} OR pl.name ILIKE ${p} OR a.arc_name ILIKE ${p})`);
         }
 
-        const result = await pool.query<FigureSummary>(
+        const result = await pool.query<FigureSummaryRow>(
             `${SUMMARY_SELECT} WHERE ${where.join(" AND ")} ORDER BY ${ORDER_BY[filters.sort]};`,
             values
         );
@@ -159,8 +178,8 @@ export class FigureRepository implements IFigureRepository {
     }
 
     // No archived filter: an archived figure must still open by its link (to restore it)
-    async getById(id: number): Promise<FigureSummary | null> {
-        const result = await pool.query<FigureSummary>(
+    async getById(id: number): Promise<FigureSummaryRow | null> {
+        const result = await pool.query<FigureSummaryRow>(
             `${SUMMARY_SELECT} WHERE f.id = $1;`,
             [id]
         );

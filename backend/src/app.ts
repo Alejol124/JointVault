@@ -6,6 +6,9 @@ import characterRouter from './modules/characters/character.route.js';
 import ArcRouter from './modules/arcs/arc.route.js';
 import productLineRouter from './modules/product-lines/product-line.route.js';
 import figureRouter from './modules/figures/figure.route.js';
+import figurePhotoRouter from './modules/figure-photos/figure-photos.route.js';
+import { serveStatic } from '@hono/node-server/serve-static';
+import { UPLOADS_DIR, UPLOADS_ROUTE } from './utils/storage.js';
 
 const app = new Hono();
 
@@ -18,6 +21,14 @@ app.route("/api/characters", characterRouter);
 app.route("/api/arcs", ArcRouter)
 app.route("/api/product-lines", productLineRouter);
 app.route("/api/figures", figureRouter)
+app.route("/api", figurePhotoRouter); // /api/figures/:figureId/photos (+ /api/figure-photos/:photoId later)
+
+// Photo files: GET /uploads/figures/1/luffy1.webp → <UPLOADS_DIR>/figures/1/luffy1.webp
+// root is ONLY the uploads folder, so nothing else of the backend can be downloaded
+app.use(`${UPLOADS_ROUTE}/*`, serveStatic({
+  root: UPLOADS_DIR,
+  rewriteRequestPath: (path) => path.slice(UPLOADS_ROUTE.length),
+}));
 
 // non-existent routes handler (404)
 app.notFound((c) => {

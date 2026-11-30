@@ -32,7 +32,10 @@ const envSchema = z.object({
         ),
     PGDATABASE: z.string().nonempty({ message: "PGDATABASE no puede estar vacío" }),
     PGUSER: z.string().nonempty({ message: "PGUSER no puede estar vacío" }),
-    PGPASSWORD: z.string().nonempty({ message: "PGPASSWORD no puede estar vacío" })
+    PGPASSWORD: z.string().nonempty({ message: "PGPASSWORD no puede estar vacío" }),
+
+    // Carpeta en disco donde se guardan las fotos (relativa a donde arranca el backend)
+    UPLOADS_DIR: z.string().trim().min(1).default("uploads"),
 });
 
 // Validamos las variables de entorno y lanzamos un error si alguna no cumple con el esquema
@@ -50,5 +53,6 @@ export const appConfig = {
     PGPORT: env.data.PGPORT,
     PGDATABASE: env.data.PGDATABASE,
     PGUSER: env.data.PGUSER,
-    PGPASSWORD: env.data.PGPASSWORD
+    PGPASSWORD: env.data.PGPASSWORD,
+    UPLOADS_DIR: env.data.UPLOADS_DIR,
 };

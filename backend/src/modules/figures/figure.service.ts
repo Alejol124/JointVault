@@ -1,11 +1,14 @@
-import type { Figure, FigureSummary, IFigureRepository } from "./figure.repository.js";
+import type { Figure, FigureSummary, FigureSummaryRow, IFigureRepository } from "./figure.repository.js";
 import type { CreateFigureDTO, UpdateFigureDTO, FigureFilters } from "../../validator/figure.validator.js";
 import { AppError } from "../../utils/AppError.js";
 import { handleDatabaseError, type DbErrorMessages } from "../../utils/dbErrorHandler.js";
+import type { FigurePhotoResponse, IFigurePhotoReader } from "../figure-photos/figure-photos.repository.js";
+import { toPhotoResponse } from "../figure-photos/figure-photos.service.js";
+import { photoUrl } from "../../utils/storage.js";
 
 // What the figure page needs. The lists stay empty until their modules exist.
 export type FigureDetail = FigureSummary & {
-    photos: unknown[];      // TODO (figure_photos module)
+    photos: FigurePhotoResponse[];
     accessories: unknown[]; // TODO (figure_accessories module)
     expenses: unknown[];    // TODO (finances module)
     savings: unknown[];     // TODO (finances module)
@@ -34,14 +37,22 @@ const DELETE_ERRORS: DbErrorMessages = {
     foreignKeyViolation: "Cannot delete this figure because other records still reference it. Archive it instead.",
 };
 
+/** SQL row → read model: the primary photo's storage_key becomes a URL. */
+function toSummary(row: FigureSummaryRow): FigureSummary {
+    const { primary_photo_key, ...rest } = row;
+    return { ...rest, primary_photo_url: primary_photo_key ? photoUrl(primary_photo_key) : null };
+}
+
 export class FigureService {
 
     constructor(
         private figureRepository: IFigureRepository,
+        private photoReader: IFigurePhotoReader
     ) { }
 
     async getAll(filters: FigureFilters): Promise<FigureSummary[]> {
-        return this.figureRepository.getAll(filters);
+        const rows = await this.figureRepository.getAll(filters);
+        return rows.map(toSummary);
     }
 
     async getById(id: number): Promise<FigureDetail> {
@@ -49,9 +60,9 @@ export class FigureService {
         if (!figure) {
             throw new AppError(`Figure with ID ${id} does not exist`, 404);
         }
-        // When those modules exist, inject their repositories (small interfaces, like IArcChecker)
-        // and replace these empty lists.
-        return { ...figure, photos: [], accessories: [], expenses: [], savings: [] };
+        const photos = await this.photoReader.getByFigureId(id);
+        // accessories / expenses / savings stay empty until those modules exist
+        return { ...toSummary(figure), photos: photos.map(toPhotoResponse), accessories: [], expenses: [], savings: [] };
     }
 
     async create(dto: CreateFigureDTO): Promise<FigureSummary> {
@@ -100,6 +111,6 @@ export class FigureService {
     private async getSummaryOrFail(id: number): Promise<FigureSummary> {
         const figure = await this.figureRepository.getById(id);
         if (!figure) throw new AppError(`Figure with ID ${id} does not exist`, 404);
-        return figure;
+        return toSummary(figure);
     }
 }
