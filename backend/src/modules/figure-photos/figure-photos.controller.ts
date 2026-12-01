@@ -27,7 +27,7 @@ export class FigurePhotoController {
 
     async deletePhoto(c: Context): Promise<Response> {
         const { photoId } = getValidParam(c, photoIdParamSchema);
-        const deletedPhoto = await this.figurePhotoService.deletePhoto(photoId);
+        const deletedPhoto = await this.figurePhotoService.deletePhotoFigure(photoId);
         return c.json(deletedPhoto, 200);
     }
 }
