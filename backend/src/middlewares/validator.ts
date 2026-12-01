@@ -32,6 +32,9 @@ export const validateParams = <T extends z.ZodType>(schema: T) =>
 export const validateQuery = <T extends z.ZodType>(schema: T) =>
     createValidator('query', schema);
 
+export const validateForm = <T extends z.ZodType>(schema: T) =>
+    createValidator('form', schema);
+
 // Helpers to obtain validated data from Zod 
 export const getValidJson = <T extends z.ZodType>(c: Context, _schema: T): z.infer<T> => {
     return (c.req as any).valid('json');
@@ -41,7 +44,10 @@ export const getValidParam = <T extends z.ZodType>(c: Context, _schema: T): z.in
     return (c.req as any).valid('param');
 };
 
-// 2. Agrega el helper para obtener la query validada
 export const getValidQuery = <T extends z.ZodType>(c: Context, _schema: T): z.infer<T> => {
     return (c.req as any).valid('query');
+};
+
+export const getValidForm = <T extends z.ZodType>(c: Context, _schema: T): z.infer<T> => {
+    return (c.req as any).valid('form');
 };

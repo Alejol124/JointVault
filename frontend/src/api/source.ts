@@ -20,7 +20,7 @@ export const MODULES = [
   { key: "arcs", label: "Arcs", built: true },
   { key: "productLines", label: "Product lines", built: true },
   { key: "figures", label: "Figures", built: true },
-  { key: "photos", label: "Figure photos", built: false },
+  { key: "photos", label: "Figure photos", built: true },
   { key: "accessories", label: "Accessories", built: false },
   { key: "finances", label: "Finances", built: false },
 ] as const;
@@ -50,6 +50,18 @@ export function moduleLabel(module: ModuleKey): string {
 /** True when the module is set to Live but its endpoints don't exist yet, so it answers empty. */
 export function isPending(module: ModuleKey): boolean {
   return getSource(module) === "live" && !isBuilt(module);
+}
+
+/**
+ * True when one operation of a module would hit a route that doesn't exist yet:
+ * the whole module is pending, or the module is built except for this operation.
+ * Simulated data supports everything, so it's never pending there.
+ */
+export function isOpPending(module: ModuleKey, op: string): boolean {
+  if (getSource(module) === "mock") return false;
+  if (!isBuilt(module)) return true;
+  const entry = MODULES.find((m) => m.key === module) as { pendingOps?: readonly string[] } | undefined;
+  return entry?.pendingOps?.includes(op) ?? false;
 }
 
 export function liveModuleCount(): number {

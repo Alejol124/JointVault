@@ -77,6 +77,17 @@ export async function http<T>(path: string, options: RequestOptions = {}): Promi
   return payload as T;
 }
 
+/**
+ * Text for a toast. A validation error says "Invalid data" on its own, which
+ * tells the user nothing, so the field messages ("Photo must be smaller than 10 MB") win.
+ */
+export function errorText(err: unknown): string {
+  if (err instanceof ApiError && err.issues.length) {
+    return [...new Set(err.issues.map((i) => i.message))].join(" · ");
+  }
+  return err instanceof Error ? err.message : String(err);
+}
+
 function unreachable(): ApiError {
   return new ApiError(
     "Can't reach the backend. Start it with `pnpm dev` inside backend/, or switch this module to simulated data in Backend Map.",

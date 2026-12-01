@@ -216,6 +216,17 @@ export const figuresApi = bySource("figures", live, mock);
 
 /* ================= Figure photos ================= */
 
+/** Same rules as the backend (MAX_PHOTO_SIZE, ALLOWED_PHOTO_TYPES), checked first so a bad file fails instantly. */
+export const PHOTO_MAX_BYTES = 10 * 1024 * 1024;
+export const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
+/** Why this file can't be uploaded, or null when it looks fine. */
+export function photoProblem(file: File): string | null {
+  if (!PHOTO_TYPES.includes(file.type)) return `${file.name}: only JPEG, PNG and WEBP images are allowed`;
+  if (file.size > PHOTO_MAX_BYTES) return `${file.name}: photo must be smaller than 10 MB`;
+  return null;
+}
+
 export interface PhotosApi {
   list(figureId: ID): Promise<FigurePhoto[]>;
   /** The first photo of a figure becomes its primary photo automatically. */

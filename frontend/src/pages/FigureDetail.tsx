@@ -1,9 +1,10 @@
 import { useState, type ChangeEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { accessoriesApi } from "../api/accessories";
-import { figuresApi, photosApi } from "../api/figures";
+import { PHOTO_TYPES, figuresApi, photoProblem, photosApi } from "../api/figures";
 import { financesApi } from "../api/finances";
-import { isPending } from "../api/source";
+import { errorText } from "../api/http";
+import { isOpPending, isPending } from "../api/source";
 import { FigureArt } from "../components/figures";
 import { AccessoryModal, ExpenseModal, SavingsModal } from "../components/forms";
 import { AsyncView, ConfirmDialog, EmptyState, EnumBadge, NotBuiltState, PageHeader, Panel, Progress } from "../components/ui";
@@ -52,7 +53,9 @@ function Detail({ figure, reload }: { figure: FigureDetail; reload: () => void }
 
   const owned = OWNED_STATES.includes(figure.acquisition_status);
   // Modules set to Live whose endpoints don't exist yet answer empty; hide their buttons
-  const photosPending = isPending("photos");
+  const uploadPending = isOpPending("photos", "upload");
+  const setPrimaryPending = isOpPending("photos", "setPrimary");
+  const removePhotoPending = isOpPending("photos", "remove");
   const accessoriesPending = isPending("accessories");
   const financesPending = isPending("finances");
   const photo = figure.photos.find((p) => p.id === selectedPhoto) ?? figure.photos[0] ?? null;
@@ -67,15 +70,29 @@ function Detail({ figure, reload }: { figure: FigureDetail; reload: () => void }
     const files = Array.from(e.target.files ?? []);
     e.target.value = "";
     if (!files.length) return;
+
+    // Bad files are reported right away and skipped; the good ones still go up
+    const problems = files.map(photoProblem).filter((p): p is string => p !== null);
+    const valid = files.filter((f) => photoProblem(f) === null);
+    for (const problem of problems) toast.error(problem);
+    if (!valid.length) return;
+
+    // One request per file, in order, so the first one becomes the catalog photo.
+    // A failure doesn't stop the rest, and the page reloads with whatever made it.
     setUploading(true);
-    try {
-      for (const file of files) await photosApi.upload(figure.id, file);
-      toast.success(files.length === 1 ? "Photo added" : `${files.length} photos added`);
+    let added = 0;
+    for (const file of valid) {
+      try {
+        await photosApi.upload(figure.id, file);
+        added++;
+      } catch (err) {
+        toast.error(valid.length > 1 ? `${file.name}: ${errorText(err)}` : errorText(err));
+      }
+    }
+    setUploading(false);
+    if (added) {
+      toast.success(added === 1 ? "Photo added" : `${added} photos added`);
       reload();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
-    } finally {
-      setUploading(false);
     }
   }
 
@@ -92,7 +109,7 @@ function Detail({ figure, reload }: { figure: FigureDetail; reload: () => void }
       }
       reload();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
+      toast.error(errorText(err));
     }
   }
 
@@ -102,7 +119,7 @@ function Detail({ figure, reload }: { figure: FigureDetail; reload: () => void }
       toast.success(figure.is_archived ? "Figure restored to the catalog" : "Figure archived");
       reload();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
+      toast.error(errorText(err));
     }
   }
 
@@ -112,7 +129,7 @@ function Detail({ figure, reload }: { figure: FigureDetail; reload: () => void }
       toast.success("Payment removed");
       reload();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
+      toast.error(errorText(err));
     }
   }
 
@@ -157,30 +174,32 @@ function Detail({ figure, reload }: { figure: FigureDetail; reload: () => void }
                 {p.is_primary && <span className="thumb-star">MAIN</span>}
               </button>
             ))}
-            {photosPending ? (
+            {uploadPending ? (
               <span className="upload-tile disabled" title="Photo uploads arrive with the figure photos module">Photos soon</span>
             ) : (
-              <label className="upload-tile">
-                <input type="file" accept="image/*" multiple onChange={upload} disabled={uploading} />
+              <label className={`upload-tile${uploading ? " busy" : ""}`} title="JPEG, PNG or WEBP · up to 10 MB each">
+                <input type="file" accept={PHOTO_TYPES.join(",")} multiple onChange={upload} disabled={uploading} />
                 {uploading ? "Uploading…" : "+ Add photo"}
               </label>
             )}
           </div>
-          {photo && (
+          {photo && (!setPrimaryPending || !removePhotoPending) && (
             <div className="row" style={{ marginTop: 12 }}>
-              {!photo.is_primary && (
+              {!photo.is_primary && !setPrimaryPending && (
                 <button type="button" className="btn btn-sm" onClick={() => photoAction("primary")}>Use in catalog</button>
               )}
-              <button type="button" className="btn btn-sm btn-ghost" onClick={() => photoAction("delete")}>Delete photo</button>
+              {!removePhotoPending && (
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => photoAction("delete")}>Delete photo</button>
+              )}
             </div>
           )}
-          {figure.photos.length === 0 && (
-            <p className="field-hint" style={{ marginTop: 10 }}>
-              {photosPending
-                ? "Photos arrive with the figure photos module. Until then, this art stands in for your figure."
-                : "The first photo you add becomes the catalog photo."}
-            </p>
-          )}
+          <p className="field-hint" style={{ marginTop: 10 }}>
+            {uploadPending
+              ? figure.photos.length === 0 && "Photos arrive with the figure photos module. Until then, this art stands in for your figure."
+              : figure.photos.length === 0
+                ? "The first photo you add becomes the catalog photo. JPEG, PNG or WEBP, up to 10 MB each."
+                : "JPEG, PNG or WEBP, up to 10 MB each."}
+          </p>
         </div>
 
         <div className="stack" style={{ gap: 22 }}>

@@ -1,6 +1,6 @@
 import { Context } from "hono";
-import { getValidParam } from "../../middlewares/validator.js";
-import { figureIdParamSchema } from "../../validator/figure-photo.validator.js";
+import { getValidForm, getValidParam } from "../../middlewares/validator.js";
+import { figureIdParamSchema, photoIdParamSchema, uploadPhotoSchema } from "../../validator/figure-photo.validator.js";
 import { FigurePhotoService } from "./figure-photos.service.js";
 
 export class FigurePhotoController {
@@ -10,5 +10,24 @@ export class FigurePhotoController {
         const { figureId } = getValidParam(c, figureIdParamSchema);
         const photos = await this.figurePhotoService.getByFigureId(figureId);
         return c.json(photos, 200);
+    }
+
+    async createPhotoForFigure(c: Context): Promise<Response> {
+        const { figureId } = getValidParam(c, figureIdParamSchema);
+        const { photo } = getValidForm(c, uploadPhotoSchema);
+        const newPhoto = await this.figurePhotoService.createPhoto(figureId, photo);
+        return c.json(newPhoto, 201);
+    }
+
+    async updatePrimaryPhoto(c: Context): Promise<Response> {
+        const { photoId } = getValidParam(c, photoIdParamSchema);
+        const updatedPhoto = await this.figurePhotoService.updatePrimaryPhoto(photoId);
+        return c.json(updatedPhoto, 200);
+    }
+
+    async deletePhoto(c: Context): Promise<Response> {
+        const { photoId } = getValidParam(c, photoIdParamSchema);
+        const deletedPhoto = await this.figurePhotoService.deletePhoto(photoId);
+        return c.json(deletedPhoto, 200);
     }
 }

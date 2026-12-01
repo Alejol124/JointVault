@@ -133,10 +133,10 @@ export const CONTRACT: ModuleContract[] = [
     table: "figure_photos",
     usedBy: "Figure page gallery, catalog card image",
     endpoints: [
-      { method: "GET", path: "/api/figures/:id/photos", purpose: "Photos of a figure", built: false, returns: "FigurePhoto[] (each with a url)" },
-      { method: "POST", path: "/api/figures/:id/photos", purpose: "Upload one photo (multipart/form-data, field \"photo\")", built: false, body: "FormData { photo: File }", returns: "201 FigurePhoto", errors: "400 not an image / too large" },
-      { method: "PATCH", path: "/api/figure-photos/:id/primary", purpose: "Make it the catalog image", built: false, returns: "FigurePhoto" },
-      { method: "DELETE", path: "/api/figure-photos/:id", purpose: "Delete a photo", built: false, returns: "FigurePhoto" },
+      { method: "GET", path: "/api/figures/:figureId/photos", purpose: "Photos of a figure (primary first)", built: true, returns: "FigurePhoto[] (each with a url like /uploads/figures/1/x.webp)", errors: "404 figure not found" },
+      { method: "POST", path: "/api/figures/:figureId/photos", purpose: "Upload one photo (multipart/form-data, field \"photo\")", built: true, body: "FormData { photo: File } (JPEG, PNG or WEBP, max 10 MB)", returns: "201 FigurePhoto (the figure's first photo becomes primary)", errors: "404 figure not found, 400 missing file / not a real image, 413 body over 10 MB" },
+      { method: "PATCH", path: "/api/figure-photos/:photoId/primary", purpose: "Make it the catalog image (one transaction: unset old, set new)", built: true, returns: "FigurePhoto (200 also when it already was primary)", errors: "404 photo not found, 409 changed at the same time" },
+      { method: "DELETE", path: "/api/figure-photos/:photoId", purpose: "Delete a photo (promotes another if it was primary, then removes the file)", built: true, returns: "FigurePhoto (the deleted one)", errors: "404 photo not found, 409 changed at the same time" },
     ],
     rules: [
       "At most one primary photo per figure (partial unique index). Unset the old one and set the new one in one transaction.",

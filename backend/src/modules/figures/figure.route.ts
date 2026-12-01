@@ -11,8 +11,6 @@ import {
     updateFigureSchema,
 } from "../../validator/figure.validator.js";
 import { FigurePhotoRepository } from "../figure-photos/figure-photos.repository.js"
-import { FigurePhotoService } from "../figure-photos/figure-photos.service.js";
-
 
 const figureRouter = new Hono();
 
