@@ -6,10 +6,12 @@
 
 import type {
   Accessory,
+  AccessoryPhoto,
   Arc,
   Character,
   Expense,
   Figure,
+  FigureCharacterLink,
   FigurePhoto,
   Franchise,
   FundingSource,
@@ -30,8 +32,10 @@ export interface Tables {
   product_lines: ProductLine[];
   arcs: Arc[];
   figures: Figure[];
+  figure_characters: FigureCharacterLink[];
   figure_photos: FigurePhoto[];
   figure_accessories: Accessory[];
+  accessories_photos: AccessoryPhoto[];
   funding_sources: FundingSource[];
   expenses: Expense[];
   savings: SavingsEntry[];
@@ -42,7 +46,23 @@ const KEY = "jv.mockdb.v1";
 let cache: Tables | null = null;
 
 export function db(): Tables {
-  if (!cache) cache = readJson<Tables | null>(KEY, null) ?? createSeed();
+  if (!cache) {
+    cache = readJson<Tables | null>(KEY, null) ?? createSeed();
+    // Simulated data saved before accessories_photos existed has no such table yet
+    cache.accessories_photos ??= [];
+    // ...and figures saved before acquisition_date existed have no such field
+    for (const f of cache.figures) f.acquisition_date ??= null;
+    // Data saved before figure_characters existed: same migration as the SQL one
+    // (copy each figure's character_id into the new table, then drop the old field)
+    if (!cache.figure_characters) {
+      const old = cache.figures as (Figure & { character_id?: number })[];
+      cache.figure_characters = old.flatMap((f) => (f.character_id ? [{ figure_id: f.id, character_id: f.character_id }] : []));
+      for (const f of old) {
+        delete f.character_id;
+        f.item_type ??= "Figura";
+      }
+    }
+  }
   return cache;
 }
 

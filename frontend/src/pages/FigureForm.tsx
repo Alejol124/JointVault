@@ -11,22 +11,28 @@ import { useToast } from "../hooks/useToast";
 import {
   ACQUISITION_STATUS,
   COMMERCIAL_STATUS,
+  ITEM_TYPE,
+  OWNED_STATES,
   PRIORITY,
+  type ItemType,
   type AcquisitionStatus,
   type CommercialStatus,
   type Priority,
 } from "../lib/enums";
-import { monthLong } from "../lib/format";
-import type { Arc, Character, Figure, FigureInput, Franchise, ProductLine } from "../types/domain";
+import { monthLong, todayIso } from "../lib/format";
+import type { Arc, Character, FigureInput, FigureSummary, Franchise, ProductLine } from "../types/domain";
 
 interface FormState {
   name: string;
+  item_type: ItemType;
   franchise_id: string;
-  character_id: string;
+  /** One id for a figure, one or more for an accessory pack */
+  character_ids: string[];
   product_line_id: string;
   arc_id: string;
   commercial_status: CommercialStatus | "";
   acquisition_status: AcquisitionStatus | "";
+  acquisition_date: string;
   announcement_date: string;
   release_year: string;
   release_month: string;
@@ -39,12 +45,14 @@ interface FormState {
 
 const EMPTY: FormState = {
   name: "",
+  item_type: "Figura",
   franchise_id: "",
-  character_id: "",
+  character_ids: [],
   product_line_id: "",
   arc_id: "",
   commercial_status: "Disponible",
   acquisition_status: "Deseada",
+  acquisition_date: "",
   announcement_date: "",
   release_year: "",
   release_month: "",
@@ -55,16 +63,18 @@ const EMPTY: FormState = {
   personal_notes: "",
 };
 
-function fromFigure(f: Figure): FormState {
+function fromFigure(f: FigureSummary): FormState {
   const s = (v: number | null) => (v === null ? "" : String(v));
   return {
     name: f.name,
+    item_type: f.item_type,
     franchise_id: String(f.franchise_id),
-    character_id: String(f.character_id),
+    character_ids: f.characters.map((c) => String(c.id)),
     product_line_id: s(f.product_line_id),
     arc_id: s(f.arc_id),
     commercial_status: f.commercial_status,
     acquisition_status: f.acquisition_status,
+    acquisition_date: f.acquisition_date ?? "",
     announcement_date: f.announcement_date ?? "",
     release_year: s(f.release_year),
     release_month: s(f.release_month),
@@ -76,18 +86,29 @@ function fromFigure(f: Figure): FormState {
   };
 }
 
+/** Paid for already: Comprada, En tránsito or En colección. Only these have an acquisition date. */
+function isOwned(status: AcquisitionStatus | ""): boolean {
+  return status !== "" && OWNED_STATES.includes(status);
+}
+
 /** Same rules as the CHECK constraints, FKs and triggers, checked before sending. */
 function validate(form: FormState, franchises: Franchise[], characters: Character[]): Record<string, string> {
   const errors: Record<string, string> = {};
   if (!form.name.trim()) errors.name = "Give the figure a name.";
   if (!form.franchise_id) errors.franchise_id = "Pick a franchise.";
-  if (!form.character_id) errors.character_id = "Pick a character.";
-  const character = characters.find((c) => String(c.id) === form.character_id);
-  if (character && String(character.franchise_id) !== form.franchise_id) errors.character_id = "This character belongs to another franchise.";
+  if (form.character_ids.length === 0) {
+    errors.character_ids = form.item_type === "Figura" ? "Pick a character." : "Pick at least one character.";
+  }
+  if (form.item_type === "Figura" && form.character_ids.length > 1) errors.character_ids = "A figure has one character. Switch to accessory pack for several.";
+  const foreign = form.character_ids
+    .map((id) => characters.find((c) => String(c.id) === id))
+    .find((c) => c && String(c.franchise_id) !== form.franchise_id);
+  if (foreign) errors.character_ids = `${foreign.name} belongs to another franchise.`;
   const franchise = franchises.find((f) => String(f.id) === form.franchise_id);
   if (form.arc_id && franchise && !franchise.uses_arcs) errors.arc_id = `${franchise.name} doesn't use arcs.`;
   if (!form.commercial_status) errors.commercial_status = "Pick a status.";
   if (!form.acquisition_status) errors.acquisition_status = "Pick a status.";
+  if (isOwned(form.acquisition_status) && form.acquisition_date > todayIso()) errors.acquisition_date = "That day hasn't happened yet.";
 
   const year = toIntOrNull(form.release_year);
   if (year !== null && (!Number.isInteger(year) || year < 1900 || year > 2100)) errors.release_year = "Use a year between 1900 and 2100.";
@@ -107,13 +128,17 @@ function toInput(form: FormState): FigureInput {
   const text = (v: string) => (v.trim() ? v.trim() : null);
   return {
     name: form.name.trim(),
+    item_type: form.item_type,
     franchise_id: Number(form.franchise_id),
-    character_id: Number(form.character_id),
+    character_ids: form.character_ids.map(Number),
     product_line_id: id(form.product_line_id),
     arc_id: id(form.arc_id),
     description: text(form.description),
     commercial_status: form.commercial_status as CommercialStatus,
     acquisition_status: form.acquisition_status as AcquisitionStatus,
+    // Only paid figures keep a date (CHECK chk_acquisition_date_status). Empty on a figure that
+    // just became paid → the backend puts today; empty on one that already was → stays empty.
+    acquisition_date: isOwned(form.acquisition_status) ? text(form.acquisition_date) : null,
     announcement_date: text(form.announcement_date),
     release_year: toIntOrNull(form.release_year),
     release_month: toIntOrNull(form.release_month),
@@ -157,7 +182,7 @@ export function FigureFormPage() {
   );
 }
 
-function FigureForm(props: { franchises: Franchise[]; characters: Character[]; lines: ProductLine[]; arcs: Arc[]; figure: Figure | null }) {
+function FigureForm(props: { franchises: Franchise[]; characters: Character[]; lines: ProductLine[]; arcs: Arc[]; figure: FigureSummary | null }) {
   const navigate = useNavigate();
   const toast = useToast();
   const [form, setForm] = useState<FormState>(props.figure ? fromFigure(props.figure) : EMPTY);
@@ -180,9 +205,24 @@ function FigureForm(props: { franchises: Franchise[]; characters: Character[]; l
   }
 
   function changeFranchise(value: string) {
-    // Character and arc depend on the franchise, so they reset with it
-    setForm((f) => ({ ...f, franchise_id: value, character_id: "", arc_id: "" }));
+    // Characters and arc depend on the franchise, so they reset with it
+    setForm((f) => ({ ...f, franchise_id: value, character_ids: [], arc_id: "" }));
   }
+
+  function changeItemType(value: ItemType) {
+    // A figure has one character: going back from pack to figure keeps only the first one picked
+    setForm((f) => ({ ...f, item_type: value, character_ids: value === "Figura" ? f.character_ids.slice(0, 1) : f.character_ids }));
+  }
+
+  function toggleCharacter(characterId: string, on: boolean) {
+    setForm((f) => ({
+      ...f,
+      character_ids: on ? [...f.character_ids, characterId] : f.character_ids.filter((x) => x !== characterId),
+    }));
+  }
+
+  const isPack = form.item_type === "Set de accesorios";
+  const noCharactersHint = form.franchise_id && characters.length === 0 ? <>No characters yet. <Link to="/characters">Add one</Link>.</> : undefined;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -220,7 +260,24 @@ function FigureForm(props: { franchises: Franchise[]; characters: Character[]; l
       <div className="grid grid-2">
         <Panel title="Who is it?" jp="キャラ">
           <div className="form-grid">
-            <Field label="Figure name" htmlFor="name" error={err("name")} className="span-2" hint="As printed on the box, e.g. Monkey D. Luffy -Gear 5-">
+            <div className="field span-2">
+              <span className="field-label" id="item_type_label">What is it?</span>
+              <div className="segmented" role="group" aria-labelledby="item_type_label">
+                {ITEM_TYPE.map((t) => (
+                  <button key={t.value} type="button" aria-pressed={form.item_type === t.value} onClick={() => changeItemType(t.value)}>
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              {isPack && <span className="field-hint">An accessory pack can be for several characters, like a party expansion set.</span>}
+            </div>
+            <Field
+              label="Name"
+              htmlFor="name"
+              error={err("name")}
+              className="span-2"
+              hint={isPack ? "As printed on the box, e.g. Straw Hat Pirates option parts set" : "As printed on the box, e.g. Monkey D. Luffy -Gear 5-"}
+            >
               <input id="name" className="input" value={form.name} aria-invalid={invalid("name")} onChange={(e) => set("name", e.target.value)} autoFocus={!props.figure} />
             </Field>
             <Field label="Franchise" htmlFor="franchise_id" error={err("franchise_id")}>
@@ -229,24 +286,47 @@ function FigureForm(props: { franchises: Franchise[]; characters: Character[]; l
                 {props.franchises.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
               </select>
             </Field>
-            <Field
-              label="Character"
-              htmlFor="character_id"
-              error={err("character_id")}
-              hint={form.franchise_id && characters.length === 0 ? <>No characters yet. <Link to="/characters">Add one</Link>.</> : undefined}
-            >
-              <select
-                id="character_id"
-                className="select"
-                value={form.character_id}
-                disabled={!form.franchise_id}
-                aria-invalid={invalid("character_id")}
-                onChange={(e) => set("character_id", e.target.value)}
-              >
-                <option value="">{form.franchise_id ? "Pick a character" : "Pick a franchise first"}</option>
-                {characters.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-            </Field>
+            {isPack ? (
+              <fieldset className="field span-2 char-picks-field">
+                <legend className="field-label">Characters</legend>
+                {!form.franchise_id ? (
+                  <span className="field-hint">Pick a franchise first.</span>
+                ) : characters.length === 0 ? (
+                  <span className="field-hint">{noCharactersHint}</span>
+                ) : (
+                  <div className="char-picks">
+                    {characters.map((c) => {
+                      const on = form.character_ids.includes(String(c.id));
+                      return (
+                        <label key={c.id} className={`char-pick${on ? " on" : ""}`}>
+                          <input type="checkbox" checked={on} onChange={(e) => toggleCharacter(String(c.id), e.target.checked)} />
+                          {c.name}
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+                {err("character_ids") ? (
+                  <span className="field-error" role="alert">{err("character_ids")}</span>
+                ) : (
+                  form.franchise_id && characters.length > 0 && <span className="field-hint">Every character the pack is for. It shows up when you filter by any of them.</span>
+                )}
+              </fieldset>
+            ) : (
+              <Field label="Character" htmlFor="character_id" error={err("character_ids")} hint={noCharactersHint}>
+                <select
+                  id="character_id"
+                  className="select"
+                  value={form.character_ids[0] ?? ""}
+                  disabled={!form.franchise_id}
+                  aria-invalid={invalid("character_ids")}
+                  onChange={(e) => set("character_ids", e.target.value ? [e.target.value] : [])}
+                >
+                  <option value="">{form.franchise_id ? "Pick a character" : "Pick a franchise first"}</option>
+                  {characters.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </Field>
+            )}
             <Field label="Product line" htmlFor="product_line_id" optional>
               <select id="product_line_id" className="select" value={form.product_line_id} onChange={(e) => set("product_line_id", e.target.value)}>
                 <option value="">None</option>
@@ -300,9 +380,20 @@ function FigureForm(props: { franchises: Franchise[]; characters: Character[]; l
 
         <Panel title="Your plan" jp="計画" tone="red">
           <div className="form-grid">
-            <Field label="Do you have it?" htmlFor="acquisition_status" error={err("acquisition_status")} className="span-2">
+            <Field label="Do you have it?" htmlFor="acquisition_status" error={err("acquisition_status")} className={isOwned(form.acquisition_status) ? undefined : "span-2"}>
               <EnumSelect id="acquisition_status" options={ACQUISITION_STATUS} value={form.acquisition_status} invalid={invalid("acquisition_status")} onChange={(v) => set("acquisition_status", v)} />
             </Field>
+            {isOwned(form.acquisition_status) && (
+              <Field
+                label="Paid on"
+                htmlFor="acquisition_date"
+                optional
+                error={err("acquisition_date")}
+                hint="The day you bought it. Leave it empty when you mark it as bought and today is used."
+              >
+                <input id="acquisition_date" className="input" type="date" max={todayIso()} value={form.acquisition_date} aria-invalid={invalid("acquisition_date")} onChange={(e) => set("acquisition_date", e.target.value)} />
+              </Field>
+            )}
             <Field label="Priority" htmlFor="purchase_priority" optional hint="Only matters while it's on your wishlist">
               <EnumSelect id="purchase_priority" options={PRIORITY} value={form.purchase_priority} placeholder="No priority" onChange={(v) => set("purchase_priority", v)} />
             </Field>

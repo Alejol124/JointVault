@@ -71,6 +71,13 @@ export const EXPENSE_KIND = [
   { value: "other", label: "Other", tone: "muted" },
 ] as const satisfies readonly EnumOption<string>[];
 
+/** What a catalog item is. A figure has one character; an accessory pack one or more. */
+export const ITEM_TYPE = [
+  { value: "Figura", label: "Figure", tone: "muted" },
+  { value: "Set de accesorios", label: "Accessory pack", tone: "violet", hint: "Option parts for one or more characters" },
+] as const satisfies readonly EnumOption<string>[];
+
+export type ItemType = (typeof ITEM_TYPE)[number]["value"];
 export type CommercialStatus = (typeof COMMERCIAL_STATUS)[number]["value"];
 export type AcquisitionStatus = (typeof ACQUISITION_STATUS)[number]["value"];
 export type Priority = (typeof PRIORITY)[number]["value"];

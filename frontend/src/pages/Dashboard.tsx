@@ -9,7 +9,7 @@ import { FigureRow } from "../components/figures";
 import { AsyncView, EmptyState, EnumBadge, NotBuiltState, Panel, Progress, Stat } from "../components/ui";
 import { useAsync } from "../hooks/useAsync";
 import { COMMERCIAL_STATUS, EXPENSE_KIND, PRIORITY, UPCOMING_STATES, labelOf } from "../lib/enums";
-import { cop, dateLabel, plural, releaseLabel } from "../lib/format";
+import { characterNames, cop, dateLabel, plural, releaseLabel } from "../lib/format";
 
 const TONE_COLORS = ["var(--accent)", "var(--cyan)", "var(--yellow)", "var(--green)", "var(--violet)", "var(--paper)"];
 
@@ -79,7 +79,7 @@ export function Dashboard() {
                   {preordered.length > 0 && <>{plural(preordered.length, "pre-order")} waiting. </>}
                   {next ? (
                     <>
-                      Next release: <Link to={`/figures/${next.id}`}>{next.character_name}</Link> ({releaseLabel(next.release_year, next.release_month)}).
+                      Next release: <Link to={`/figures/${next.id}`}>{characterNames(next.characters)}</Link> ({releaseLabel(next.release_year, next.release_month)}).
                     </>
                   ) : (
                     "No announced releases on your radar."

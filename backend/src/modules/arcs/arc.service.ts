@@ -2,7 +2,6 @@ import type { Arc, CreateArcDTO, UpdateArcDTO, IArcRepository } from "./arc.repo
 import { FranchiseService } from "../franchises/franchise.service.js";
 import { AppError } from "../../utils/AppError.js";
 import { handleDatabaseError } from "../../utils/dbErrorHandler.js";
-import type { number } from "zod";
 
 export class ArcService {
 

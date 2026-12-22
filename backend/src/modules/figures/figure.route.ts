@@ -11,12 +11,14 @@ import {
     updateFigureSchema,
 } from "../../validator/figure.validator.js";
 import { FigurePhotoRepository } from "../figure-photos/figure-photos.repository.js"
+import { AccessoryRepository } from "../accessories/accessory.repository.js";
 
 const figureRouter = new Hono();
 
 const figureRepository = new FigureRepository();
-const figurePhotosRepository = new FigurePhotoRepository();
-const figureService = new FigureService(figureRepository, figurePhotosRepository);
+const figurePhotosRepository = new FigurePhotoRepository(); // used only as IFigurePhotoReader
+const accessoryRepository = new AccessoryRepository();      // used only as IAccessoryReader
+const figureService = new FigureService(figureRepository, figurePhotosRepository, accessoryRepository);
 
 
 const figureController = new FigureController(figureService);
@@ -28,7 +30,5 @@ figureRouter.patch("/:id/archive", validateParams(idParamSchema), validateJson(a
 figureRouter.patch("/:id", validateParams(idParamSchema), validateJson(updateFigureSchema), (c) => figureController.update(c));
 figureRouter.delete("/:id", validateParams(idParamSchema), (c) => figureController.delete(c));
 
-//GET IMAGES
-figureRouter.get("/:id")
 
 export default figureRouter;

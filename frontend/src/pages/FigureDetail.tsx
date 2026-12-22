@@ -1,27 +1,28 @@
-import { useState, type ChangeEvent, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { accessoriesApi } from "../api/accessories";
-import { PHOTO_TYPES, figuresApi, photoProblem, photosApi } from "../api/figures";
+import { figuresApi, photosApi } from "../api/figures";
 import { financesApi } from "../api/finances";
 import { errorText } from "../api/http";
 import { isOpPending, isPending } from "../api/source";
-import { FigureArt } from "../components/figures";
+import { AccessoryCard, AccessoryViewer, DeleteAccessoryMessage } from "../components/accessories";
+import { FigureArt, artName } from "../components/figures";
+import { PhotoManager } from "../components/gallery";
 import { AccessoryModal, ExpenseModal, SavingsModal } from "../components/forms";
 import { AsyncView, ConfirmDialog, EmptyState, EnumBadge, NotBuiltState, PageHeader, Panel, Progress } from "../components/ui";
 import { useAsync } from "../hooks/useAsync";
 import { useToast } from "../hooks/useToast";
 import {
-  ACCESSORY_STATUS,
-  ACCESSORY_TYPE,
   ACQUISITION_STATUS,
   COMMERCIAL_STATUS,
   EXPENSE_KIND,
+  ITEM_TYPE,
   OWNED_STATES,
   PRIORITY,
   labelOf,
 } from "../lib/enums";
 import { cop, dateLabel, releaseLabel } from "../lib/format";
-import type { Accessory, FigureDetail } from "../types/domain";
+import type { Accessory, AccessorySummary, FigureDetail } from "../types/domain";
 
 export function FigureDetailPage() {
   const { id } = useParams();
@@ -38,8 +39,9 @@ export function FigureDetailPage() {
 type Dialog =
   | { kind: "none" }
   | { kind: "delete" }
-  | { kind: "accessory"; accessory: Accessory | null }
-  | { kind: "deleteAccessory"; accessory: Accessory }
+  | { kind: "viewAccessory"; accessory: AccessorySummary }
+  | { kind: "accessory"; accessory: AccessorySummary | null }
+  | { kind: "deleteAccessory"; accessory: AccessorySummary }
   | { kind: "expense" }
   | { kind: "savings" };
 
@@ -47,8 +49,6 @@ function Detail({ figure, reload }: { figure: FigureDetail; reload: () => void }
   const navigate = useNavigate();
   const toast = useToast();
   const [dialog, setDialog] = useState<Dialog>({ kind: "none" });
-  const [selectedPhoto, setSelectedPhoto] = useState<number | null>(null);
-  const [uploading, setUploading] = useState(false);
   const close = () => setDialog({ kind: "none" });
 
   const owned = OWNED_STATES.includes(figure.acquisition_status);
@@ -58,60 +58,21 @@ function Detail({ figure, reload }: { figure: FigureDetail; reload: () => void }
   const removePhotoPending = isOpPending("photos", "remove");
   const accessoriesPending = isPending("accessories");
   const financesPending = isPending("finances");
-  const photo = figure.photos.find((p) => p.id === selectedPhoto) ?? figure.photos[0] ?? null;
+
+  /** After creating or editing an accessory, show it in the viewer so photos can be added right away. */
+  function accessorySaved(saved: Accessory, before: AccessorySummary | null) {
+    reload();
+    setDialog({
+      kind: "viewAccessory",
+      accessory: { primary_photo_url: before?.primary_photo_url ?? null, photo_count: before?.photo_count ?? 0, ...saved },
+    });
+  }
 
   const costByKind = EXPENSE_KIND.map((k) => ({
     ...k,
     total: figure.expenses.filter((e) => e.kind === k.value).reduce((s, e) => s + e.amount, 0),
   })).filter((k) => k.total > 0);
   const remaining = figure.estimated_price !== null ? Math.max(0, figure.estimated_price - figure.total_saved) : null;
-
-  async function upload(e: ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(e.target.files ?? []);
-    e.target.value = "";
-    if (!files.length) return;
-
-    // Bad files are reported right away and skipped; the good ones still go up
-    const problems = files.map(photoProblem).filter((p): p is string => p !== null);
-    const valid = files.filter((f) => photoProblem(f) === null);
-    for (const problem of problems) toast.error(problem);
-    if (!valid.length) return;
-
-    // One request per file, in order, so the first one becomes the catalog photo.
-    // A failure doesn't stop the rest, and the page reloads with whatever made it.
-    setUploading(true);
-    let added = 0;
-    for (const file of valid) {
-      try {
-        await photosApi.upload(figure.id, file);
-        added++;
-      } catch (err) {
-        toast.error(valid.length > 1 ? `${file.name}: ${errorText(err)}` : errorText(err));
-      }
-    }
-    setUploading(false);
-    if (added) {
-      toast.success(added === 1 ? "Photo added" : `${added} photos added`);
-      reload();
-    }
-  }
-
-  async function photoAction(action: "primary" | "delete") {
-    if (!photo) return;
-    try {
-      if (action === "primary") {
-        await photosApi.setPrimary(photo.id);
-        toast.success("This photo now shows in the catalog");
-      } else {
-        await photosApi.remove(photo.id);
-        setSelectedPhoto(null);
-        toast.success("Photo deleted");
-      }
-      reload();
-    } catch (err) {
-      toast.error(errorText(err));
-    }
-  }
 
   async function toggleArchive() {
     try {
@@ -156,54 +117,23 @@ function Detail({ figure, reload }: { figure: FigureDetail; reload: () => void }
       )}
 
       <div className="detail">
-        <div>
-          <div className="gallery-main">
-            <FigureArt url={photo?.url ?? null} name={figure.name} characterName={figure.character_name} franchiseId={figure.franchise_id} seed={figure.id} />
-          </div>
-          <div className="thumbs">
-            {figure.photos.map((p) => (
-              <button
-                type="button"
-                key={p.id}
-                className="thumb"
-                aria-pressed={p.id === photo?.id}
-                aria-label={p.is_primary ? "Catalog photo" : "Photo"}
-                onClick={() => setSelectedPhoto(p.id)}
-              >
-                <img src={p.url} alt="" />
-                {p.is_primary && <span className="thumb-star">MAIN</span>}
-              </button>
-            ))}
-            {uploadPending ? (
-              <span className="upload-tile disabled" title="Photo uploads arrive with the figure photos module">Photos soon</span>
-            ) : (
-              <label className={`upload-tile${uploading ? " busy" : ""}`} title="JPEG, PNG or WEBP · up to 10 MB each">
-                <input type="file" accept={PHOTO_TYPES.join(",")} multiple onChange={upload} disabled={uploading} />
-                {uploading ? "Uploading…" : "+ Add photo"}
-              </label>
-            )}
-          </div>
-          {photo && (!setPrimaryPending || !removePhotoPending) && (
-            <div className="row" style={{ marginTop: 12 }}>
-              {!photo.is_primary && !setPrimaryPending && (
-                <button type="button" className="btn btn-sm" onClick={() => photoAction("primary")}>Use in catalog</button>
-              )}
-              {!removePhotoPending && (
-                <button type="button" className="btn btn-sm btn-ghost" onClick={() => photoAction("delete")}>Delete photo</button>
-              )}
-            </div>
-          )}
-          <p className="field-hint" style={{ marginTop: 10 }}>
-            {uploadPending
-              ? figure.photos.length === 0 && "Photos arrive with the figure photos module. Until then, this art stands in for your figure."
-              : figure.photos.length === 0
-                ? "The first photo you add becomes the catalog photo. JPEG, PNG or WEBP, up to 10 MB each."
-                : "JPEG, PNG or WEBP, up to 10 MB each."}
-          </p>
-        </div>
+        <PhotoManager
+          photos={figure.photos}
+          alt={figure.name}
+          placeholder={<FigureArt url={null} name={figure.name} characterName={artName(figure)} franchiseId={figure.franchise_id} seed={figure.id} />}
+          upload={uploadPending ? null : (file) => photosApi.upload(figure.id, file)}
+          setPrimary={setPrimaryPending ? null : (photoId) => photosApi.setPrimary(photoId)}
+          remove={removePhotoPending ? null : (photoId) => photosApi.remove(photoId)}
+          onChanged={reload}
+          primaryLabel="Use in catalog"
+          primaryDone="This photo now shows in the catalog"
+          pendingNote="Photos arrive with the figure photos module. Until then, this art stands in for your figure."
+          emptyNote="The first photo you add becomes the catalog photo."
+        />
 
         <div className="stack" style={{ gap: 22 }}>
           <div className="badges">
+            {figure.item_type === "Set de accesorios" && <EnumBadge options={ITEM_TYPE} value={figure.item_type} />}
             <EnumBadge options={ACQUISITION_STATUS} value={figure.acquisition_status} />
             <EnumBadge options={COMMERCIAL_STATUS} value={figure.commercial_status} />
             {figure.purchase_priority && !owned && (
@@ -212,12 +142,22 @@ function Detail({ figure, reload }: { figure: FigureDetail; reload: () => void }
           </div>
 
           <dl className="facts">
-            <Fact label="Character" value={<Link to={`/figures?character_id=${figure.character_id}`}>{figure.character_name}</Link>} />
+            <Fact
+              label={figure.characters.length > 1 ? "Characters" : "Character"}
+              value={
+                <span className="char-links">
+                  {figure.characters.map((c) => (
+                    <Link key={c.id} to={`/figures?character_id=${c.id}`}>{c.name}</Link>
+                  ))}
+                </span>
+              }
+            />
             <Fact label="Franchise" value={<Link to={`/figures?franchise_id=${figure.franchise_id}`}>{figure.franchise_name}</Link>} />
             <Fact label="Product line" value={figure.product_line_name ?? "—"} />
             <Fact label="Story arc" value={figure.arc_name ?? "—"} />
             <Fact label="Release" value={releaseLabel(figure.release_year, figure.release_month)} />
             <Fact label="Announced" value={dateLabel(figure.announcement_date)} />
+            {owned && <Fact label="Acquired" value={dateLabel(figure.acquisition_date)} />}
             <Fact label="Estimated price" value={<span className="price">{cop(figure.estimated_price)}</span>} />
             <Fact label="Buying order" value={figure.purchase_order ? `#${figure.purchase_order}` : "—"} />
           </dl>
@@ -335,35 +275,21 @@ function Detail({ figure, reload }: { figure: FigureDetail; reload: () => void }
         ) : figure.accessories.length === 0 ? (
           <EmptyState>No accessories yet. Add effect parts, extra hands, stands or clothing for this figure.</EmptyState>
         ) : (
-          <div className="table-wrap">
-            <table className="table">
-              <thead>
-                <tr><th>Accessory</th><th>Type</th><th>Status</th><th className="right">Price</th><th>Bought</th><th /></tr>
-              </thead>
-              <tbody>
-                {figure.accessories.map((a) => (
-                  <tr key={a.id}>
-                    <td>
-                      <strong>{a.name}</strong>
-                      {a.store_url && <> · <a href={a.store_url} target="_blank" rel="noreferrer">Store</a></>}
-                    </td>
-                    <td>{labelOf(ACCESSORY_TYPE, a.type)}</td>
-                    <td><EnumBadge options={ACCESSORY_STATUS} value={a.status} /></td>
-                    <td className="right price">{a.price === null ? <span className="dim">Included</span> : cop(a.price)}</td>
-                    <td className="num">{dateLabel(a.purchase_date)}</td>
-                    <td className="actions">
-                      <div className="row" style={{ flexWrap: "nowrap", gap: 6 }}>
-                        <button type="button" className="btn-icon" aria-label={`Edit ${a.name}`} onClick={() => setDialog({ kind: "accessory", accessory: a })}>✎</button>
-                        <button type="button" className="btn-icon danger" aria-label={`Delete ${a.name}`} onClick={() => setDialog({ kind: "deleteAccessory", accessory: a })}>×</button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="card-grid acc-grid">
+            {figure.accessories.map((a) => (
+              <AccessoryCard key={a.id} accessory={a} onOpen={() => setDialog({ kind: "viewAccessory", accessory: a })} />
+            ))}
           </div>
         )}
       </Panel>
+
+      <AccessoryViewer
+        accessory={dialog.kind === "viewAccessory" ? dialog.accessory : null}
+        onClose={close}
+        onEdit={() => dialog.kind === "viewAccessory" && setDialog({ kind: "accessory", accessory: dialog.accessory })}
+        onDelete={() => dialog.kind === "viewAccessory" && setDialog({ kind: "deleteAccessory", accessory: dialog.accessory })}
+        onChanged={reload}
+      />
 
       <ConfirmDialog
         open={dialog.kind === "delete"}
@@ -386,7 +312,7 @@ function Detail({ figure, reload }: { figure: FigureDetail; reload: () => void }
         open={dialog.kind === "deleteAccessory"}
         title="Delete accessory?"
         confirmLabel="Delete"
-        message={<p>Payments linked to <strong>{dialog.kind === "deleteAccessory" ? dialog.accessory.name : ""}</strong> stay in your history.</p>}
+        message={<DeleteAccessoryMessage accessory={dialog.kind === "deleteAccessory" ? dialog.accessory : null} />}
         onClose={close}
         onConfirm={async () => {
           if (dialog.kind !== "deleteAccessory") return;
@@ -400,7 +326,7 @@ function Detail({ figure, reload }: { figure: FigureDetail; reload: () => void }
         accessory={dialog.kind === "accessory" ? dialog.accessory : null}
         figureId={figure.id}
         onClose={close}
-        onSaved={reload}
+        onSaved={(saved) => accessorySaved(saved, dialog.kind === "accessory" ? dialog.accessory : null)}
       />
       <ExpenseModal open={dialog.kind === "expense"} figureId={figure.id} onClose={close} onSaved={reload} />
       <SavingsModal

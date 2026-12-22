@@ -70,7 +70,8 @@ function FigurePicker(props: { id: string; value: string; onChange: (v: string) 
 export function AccessoryModal(props: {
   open: boolean;
   onClose: () => void;
-  onSaved: () => void;
+  /** Receives the saved row, so a new accessory can be opened right away to add photos. */
+  onSaved: (saved: Accessory) => void;
   figureId?: ID;
   accessory?: Accessory | null;
 }) {
@@ -117,14 +118,17 @@ export function AccessoryModal(props: {
       purchase_date: date || null,
       store_url: url.trim() || null,
     };
+    let saved: Accessory | undefined;
     const ok = await run(
       local,
-      () => (props.accessory ? accessoriesApi.update(props.accessory.id, input) : accessoriesApi.create(input)),
+      async () => {
+        saved = props.accessory ? await accessoriesApi.update(props.accessory.id, input) : await accessoriesApi.create(input);
+      },
       props.accessory ? "Accessory saved" : "Accessory added",
     );
-    if (ok) {
-      props.onSaved();
+    if (ok && saved) {
       props.onClose();
+      props.onSaved(saved);
     }
   }
 

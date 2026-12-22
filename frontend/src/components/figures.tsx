@@ -2,7 +2,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { Link } from "react-router";
 import type { FigureSummary } from "../types/domain";
 import { ACQUISITION_STATUS, COMMERCIAL_STATUS, OWNED_STATES } from "../lib/enums";
-import { cop, initials, releaseLabel } from "../lib/format";
+import { characterNames, cop, dateLabel, initials, releaseLabel } from "../lib/format";
 import { EnumBadge } from "./ui";
 
 /** Katakana sound effects printed on placeholder art, picked per figure. */
@@ -36,25 +36,35 @@ export function FigureArt(props: {
   );
 }
 
+/** Text for the placeholder art: a figure shows its character's initials, a pack the pack's own. */
+export function artName(figure: Pick<FigureSummary, "item_type" | "name" | "characters">): string {
+  return figure.item_type === "Figura" ? figure.characters[0]?.name ?? figure.name : figure.name;
+}
+
 export function FigureCard({ figure }: { figure: FigureSummary }) {
   const owned = OWNED_STATES.includes(figure.acquisition_status);
   return (
     <Link to={`/figures/${figure.id}`} className={`figure-card ${figure.is_archived ? "archived-card" : ""}`}>
-      <span className="figure-card-flag">
-        <EnumBadge options={ACQUISITION_STATUS} value={figure.acquisition_status} />
-      </span>
-      <FigureArt
-        url={figure.primary_photo_url}
-        name={figure.name}
-        characterName={figure.character_name}
-        franchiseId={figure.franchise_id}
-        seed={figure.id}
-      />
+      <div className="figure-card-media">
+        <FigureArt
+          url={figure.primary_photo_url}
+          name={figure.name}
+          characterName={artName(figure)}
+          franchiseId={figure.franchise_id}
+          seed={figure.id}
+        />
+        <span className="figure-card-flag">
+          <EnumBadge options={ACQUISITION_STATUS} value={figure.acquisition_status} />
+        </span>
+      </div>
       <div className="figure-card-body">
-        <span className="figure-line">{figure.product_line_name ?? "No product line"}</span>
+        <span className="figure-line">
+          {figure.item_type === "Set de accesorios" && <span className="figure-line-pack">Accessory pack · </span>}
+          {figure.product_line_name ?? "No product line"}
+        </span>
         <span className="figure-name">{figure.name}</span>
         <span className="figure-meta">
-          {figure.character_name} · {figure.franchise_name}
+          {characterNames(figure.characters)} · {figure.franchise_name}
           {figure.arc_name && ` · ${figure.arc_name}`}
         </span>
         <div className="figure-foot">
@@ -68,7 +78,10 @@ export function FigureCard({ figure }: { figure: FigureSummary }) {
               <span className="price">{figure.estimated_price !== null ? cop(figure.estimated_price) : "No price"}</span>
             </span>
           )}
-          {figure.commercial_status === "Disponible" ? (
+          {owned && figure.acquisition_date ? (
+            // The catalog is sorted by this date by default, so show it on figures you own
+            <span className="dim" title="Acquired on">{dateLabel(figure.acquisition_date)}</span>
+          ) : figure.commercial_status === "Disponible" ? (
             <span className="dim">{releaseLabel(figure.release_year, figure.release_month)}</span>
           ) : (
             <EnumBadge options={COMMERCIAL_STATUS} value={figure.commercial_status} />
@@ -87,13 +100,13 @@ export function FigureRow({ figure, aside }: { figure: FigureSummary; aside?: Re
         small
         url={figure.primary_photo_url}
         name={figure.name}
-        characterName={figure.character_name}
+        characterName={artName(figure)}
         franchiseId={figure.franchise_id}
         seed={figure.id}
       />
       <div className="list-main">
         <Link to={`/figures/${figure.id}`} className="list-title">{figure.name}</Link>
-        <span className="list-sub">{figure.character_name} · {figure.franchise_name}</span>
+        <span className="list-sub">{characterNames(figure.characters)} · {figure.franchise_name}</span>
       </div>
       {aside}
     </div>

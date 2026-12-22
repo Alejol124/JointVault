@@ -2,12 +2,12 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { figuresApi } from "../api/figures";
 import { isPending } from "../api/source";
-import { FigureArt } from "../components/figures";
+import { FigureArt, artName } from "../components/figures";
 import { AsyncView, EmptyState, EnumBadge, PageHeader, Panel, Progress } from "../components/ui";
 import { useAsync } from "../hooks/useAsync";
 import { useToast } from "../hooks/useToast";
 import { ACQUISITION_STATUS, COMMERCIAL_STATUS, PRIORITY, UPCOMING_STATES } from "../lib/enums";
-import { cop, monthShort } from "../lib/format";
+import { characterNames, cop, monthShort } from "../lib/format";
 import type { FigureSummary } from "../types/domain";
 
 export function Releases() {
@@ -100,7 +100,7 @@ function ReleaseCard({ figure: f }: { figure: FigureSummary }) {
   return (
     <Link to={`/figures/${f.id}`} className="release-card">
       <div className="release-art">
-        <FigureArt url={f.primary_photo_url} name={f.name} characterName={f.character_name} franchiseId={f.franchise_id} seed={f.id} />
+        <FigureArt url={f.primary_photo_url} name={f.name} characterName={artName(f)} franchiseId={f.franchise_id} seed={f.id} />
         <span className="release-flag">
           <EnumBadge options={COMMERCIAL_STATUS} value={f.commercial_status} />
         </span>
@@ -109,7 +109,7 @@ function ReleaseCard({ figure: f }: { figure: FigureSummary }) {
       </div>
       <div className="release-body">
         <span className="figure-name">{f.name}</span>
-        <span className="figure-meta">{f.character_name} · {f.franchise_name}</span>
+        <span className="figure-meta">{characterNames(f.characters)} · {f.franchise_name}</span>
         <div className="row-between" style={{ gap: 6 }}>
           <span className="price">{f.estimated_price !== null ? cop(f.estimated_price) : "No price yet"}</span>
           <EnumBadge options={ACQUISITION_STATUS} value={f.acquisition_status} />

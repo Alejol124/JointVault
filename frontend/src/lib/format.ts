@@ -58,6 +58,17 @@ export function todayIso(): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
+/**
+ * Character names of a catalog item for one line of text:
+ * "Gon Freecss", "Gon Freecss & Killua Zoldyck", "Monkey D. Luffy, Roronoa Zoro +5".
+ */
+export function characterNames(characters: readonly { name: string }[], max = 2): string {
+  if (characters.length === 0) return "No character";
+  if (characters.length === 2) return `${characters[0]!.name} & ${characters[1]!.name}`;
+  const shown = characters.slice(0, max).map((c) => c.name).join(", ");
+  return characters.length > max ? `${shown} +${characters.length - max}` : shown;
+}
+
 export function initials(text: string): string {
   const words = text.replace(/[^\p{L}\p{N} ]/gu, " ").split(/\s+/).filter(Boolean);
   const first = words[0];

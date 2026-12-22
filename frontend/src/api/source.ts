@@ -21,7 +21,8 @@ export const MODULES = [
   { key: "productLines", label: "Product lines", built: true },
   { key: "figures", label: "Figures", built: true },
   { key: "photos", label: "Figure photos", built: true },
-  { key: "accessories", label: "Accessories", built: false },
+  { key: "accessories", label: "Accessories", built: true },
+  { key: "accessoryPhotos", label: "Accessory photos", built: true },
   { key: "finances", label: "Finances", built: false },
 ] as const;
 

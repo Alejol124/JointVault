@@ -50,6 +50,10 @@ export class CharacterService {
         } catch (error: any) {
             if (error instanceof AppError) throw error;
             handleDatabaseError(error, {
+                constraints: {
+                    // ON DELETE RESTRICT from figure_characters (figures and accessory packs)
+                    figure_characters_character_fkey: "Cannot delete this character because figures or accessory packs still include it.",
+                },
                 foreignKeyViolation: "Cannot delete this character because it still has figures associated with it.",
             })
         }
@@ -63,6 +67,11 @@ export class CharacterService {
         } catch (error: any) {
             if (error instanceof AppError) throw error;
             handleDatabaseError(error, {
+                constraints: {
+                    characters_franchise_id_fkey: `Franchise with ID ${dto.franchise_id} does not exist`,
+                    // Moving a character to another franchise: its items would point to the old franchise
+                    figure_characters_character_fkey: "Cannot move this character to another franchise because figures or accessory packs include it.",
+                },
                 foreignKeyViolation: `Franchise with ID ${dto.franchise_id} does not exist`,
                 uniqueViolation: `Character "${dto.name}" already exists in this franchise`,
             });

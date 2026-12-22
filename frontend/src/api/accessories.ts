@@ -1,9 +1,12 @@
-import type { AccessoryInput, AccessoryRow, ID, Accessory } from "../types/domain";
+import type { Accessory, AccessoryInput, AccessoryPhoto, AccessoryRow, AccessorySummary, ID } from "../types/domain";
 import { ACCESSORY_STATUS, ACCESSORY_TYPE } from "../lib/enums";
+import { resizeImage } from "../lib/image";
 import { http, query } from "./http";
-import { cleanText, clone, commit, conflict, db, isWholeNonNegative, latency, nextId, notFound, Validator } from "./mock/db";
+import { cleanText, clone, commit, conflict, db, isWholeNonNegative, latency, nextId, notFound, type Tables, Validator } from "./mock/db";
 import { empty, notBuilt } from "./pending";
 import { bySource } from "./source";
+
+/* ================= Accessories ================= */
 
 export interface AccessoryFilters {
   figure_id?: ID;
@@ -24,6 +27,16 @@ const live: AccessoriesApi = {
   update: (id, patch) => http(`/api/accessories/${id}`, { method: "PATCH", body: patch }),
   remove: (id) => http(`/api/accessories/${id}`, { method: "DELETE" }),
 };
+
+/** What a LEFT JOIN on accessories_photos (is_primary) + COUNT(*) subquery returns for one accessory. */
+export function summarizeAccessory(a: Accessory, t: Tables): AccessorySummary {
+  const photos = t.accessories_photos.filter((p) => p.figure_accessory_id === a.id);
+  return {
+    ...a,
+    primary_photo_url: photos.find((p) => p.is_primary)?.url ?? null,
+    photo_count: photos.length,
+  };
+}
 
 const URL_PATTERN = /^https?:\/\/.+/i; // same regex as CONSTRAINT store_url
 
@@ -47,7 +60,10 @@ const mock: AccessoriesApi = {
       .filter((a) => filters.figure_id === undefined || a.figure_id === filters.figure_id)
       .filter((a) => !filters.type || a.type === filters.type)
       .filter((a) => !filters.status || a.status === filters.status)
-      .map((a) => ({ ...a, figure_name: t.figures.find((f) => f.id === a.figure_id)?.name ?? `Figure #${a.figure_id}` }))
+      .map((a) => ({
+        ...summarizeAccessory(a, t),
+        figure_name: t.figures.find((f) => f.id === a.figure_id)?.name ?? `Figure #${a.figure_id}`,
+      }))
       .sort((a, b) => a.figure_name.localeCompare(b.figure_name) || a.name.localeCompare(b.name));
     return clone(rows);
   },
@@ -79,6 +95,8 @@ const mock: AccessoriesApi = {
     await latency();
     const t = db();
     const row = t.figure_accessories.find((a) => a.id === id) ?? notFound("The accessory does not exist");
+    // Same as the backend: its photos go too (one transaction, photos first because the FK is RESTRICT)
+    t.accessories_photos = t.accessories_photos.filter((p) => p.figure_accessory_id !== id);
     // Proposed: expenses.accessory_id uses ON DELETE SET NULL, so money history survives.
     for (const e of t.expenses) if (e.accessory_id === id) e.accessory_id = null;
     t.figure_accessories = t.figure_accessories.filter((a) => a.id !== id);
@@ -96,3 +114,96 @@ const pending: AccessoriesApi = {
 };
 
 export const accessoriesApi = bySource("accessories", live, mock, pending);
+
+/* ================= Accessory photos ================= */
+
+export interface AccessoryPhotosApi {
+  /** Primary photo first, then oldest first. */
+  list(accessoryId: ID): Promise<AccessoryPhoto[]>;
+  /** The first photo of an accessory becomes its primary (cover) photo automatically. */
+  upload(accessoryId: ID, file: File): Promise<AccessoryPhoto>;
+  setPrimary(photoId: ID): Promise<AccessoryPhoto>;
+  remove(photoId: ID): Promise<AccessoryPhoto>;
+}
+
+const photosLive: AccessoryPhotosApi = {
+  list: (accessoryId) => http(`/api/accessories/${accessoryId}/photos`),
+  upload: (accessoryId, file) => {
+    const form = new FormData();
+    form.append("photo", file);
+    return http(`/api/accessories/${accessoryId}/photos`, { method: "POST", body: form });
+  },
+  setPrimary: (photoId) => http(`/api/accessory-photos/${photoId}/primary`, { method: "PATCH" }),
+  remove: (photoId) => http(`/api/accessory-photos/${photoId}`, { method: "DELETE" }),
+};
+
+const photosMock: AccessoryPhotosApi = {
+  async list(accessoryId) {
+    await latency();
+    const t = db();
+    if (!t.figure_accessories.some((a) => a.id === accessoryId)) notFound("The accessory does not exist");
+    const rows = t.accessories_photos
+      .filter((p) => p.figure_accessory_id === accessoryId)
+      .sort((a, b) => Number(b.is_primary) - Number(a.is_primary) || a.id - b.id);
+    return clone(rows);
+  },
+
+  async upload(accessoryId, file) {
+    const t = db();
+    if (!t.figure_accessories.some((a) => a.id === accessoryId)) notFound("The accessory does not exist");
+    const url = await resizeImage(file);
+    await latency();
+    const id = nextId(t.accessories_photos);
+    const row: AccessoryPhoto = {
+      id,
+      figure_accessory_id: accessoryId,
+      storage_key: `accessories/${accessoryId}/${id}.jpg`,
+      is_primary: !t.accessories_photos.some((p) => p.figure_accessory_id === accessoryId && p.is_primary),
+      url,
+    };
+    t.accessories_photos.push(row);
+    try {
+      commit();
+    } catch (err) {
+      t.accessories_photos.pop();
+      throw err;
+    }
+    return clone(row);
+  },
+
+  async setPrimary(photoId) {
+    await latency();
+    const t = db();
+    const photo = t.accessories_photos.find((p) => p.id === photoId) ?? notFound("The photo does not exist");
+    // Same as figure photos: unset the old primary and set the new one in one transaction,
+    // or the partial unique index idx_accessory_primary_photo rejects it.
+    for (const p of t.accessories_photos) {
+      if (p.figure_accessory_id === photo.figure_accessory_id) p.is_primary = p.id === photoId;
+    }
+    commit();
+    return clone(photo);
+  },
+
+  async remove(photoId) {
+    await latency();
+    const t = db();
+    const photo = t.accessories_photos.find((p) => p.id === photoId) ?? notFound("The photo does not exist");
+    t.accessories_photos = t.accessories_photos.filter((p) => p.id !== photoId);
+    if (photo.is_primary) {
+      const next = t.accessories_photos.find((p) => p.figure_accessory_id === photo.figure_accessory_id);
+      if (next) next.is_primary = true;
+    }
+    commit();
+    return clone(photo);
+  },
+};
+
+/** Live, but the backend has no accessory photo endpoints yet: no photos, uploads disabled. */
+const photosPending: AccessoryPhotosApi = {
+  list: empty([]),
+  upload: notBuilt("accessoryPhotos"),
+  setPrimary: notBuilt("accessoryPhotos"),
+  remove: notBuilt("accessoryPhotos"),
+};
+
+export const accessoryPhotosApi = bySource("accessoryPhotos", photosLive, photosMock, photosPending);

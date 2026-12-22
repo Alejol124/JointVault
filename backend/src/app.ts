@@ -7,6 +7,8 @@ import ArcRouter from './modules/arcs/arc.route.js';
 import productLineRouter from './modules/product-lines/product-line.route.js';
 import figureRouter from './modules/figures/figure.route.js';
 import figurePhotoRouter from './modules/figure-photos/figure-photos.route.js';
+import accessoryRouter from './modules/accessories/accessory.route.js';
+import accessoryPhotoRouter from './modules/accessory-photos/accessory-photos.route.js';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { UPLOADS_DIR, UPLOADS_ROUTE } from './utils/storage.js';
 
@@ -21,7 +23,9 @@ app.route("/api/characters", characterRouter);
 app.route("/api/arcs", ArcRouter)
 app.route("/api/product-lines", productLineRouter);
 app.route("/api/figures", figureRouter)
-app.route("/api", figurePhotoRouter); // /api/figures/:figureId/photos (+ /api/figure-photos/:photoId later)
+app.route("/api", figurePhotoRouter); // /api/figures/:figureId/photos + /api/figure-photos/:photoId
+app.route("/api/accessories", accessoryRouter);
+app.route("/api", accessoryPhotoRouter); // /api/accessories/:accessoryId/photos + /api/accessory-photos/:photoId
 
 // Photo files: GET /uploads/figures/1/luffy1.webp → <UPLOADS_DIR>/figures/1/luffy1.webp
 // root is ONLY the uploads folder, so nothing else of the backend can be downloaded

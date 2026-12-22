@@ -1,6 +1,7 @@
 import { Context } from "hono";
 import { getValidForm, getValidParam } from "../../middlewares/validator.js";
-import { figureIdParamSchema, photoIdParamSchema, uploadPhotoSchema } from "../../validator/figure-photo.validator.js";
+import { figureIdParamSchema } from "../../validator/figure-photo.validator.js";
+import { photoIdParamSchema, uploadPhotoSchema } from "../../validator/photo.validator.js";
 import { FigurePhotoService } from "./figure-photos.service.js";
 
 export class FigurePhotoController {

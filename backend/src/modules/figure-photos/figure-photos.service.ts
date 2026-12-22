@@ -1,6 +1,5 @@
 import { AppError } from "../../utils/AppError.js";
-import crypto from "node:crypto";
-import { detectImageType, savePhoto, deletePhoto, photoUrl } from "../../utils/storage.js";
+import { discardPhotoFile, photoUrl, storeUploadedPhoto } from "../../utils/storage.js";
 import type { IFigureChecker } from "../figures/figure.repository.js";
 import type { FigurePhoto, FigurePhotoResponse, IFigurePhotoRepository } from "./figure-photos.repository.js";
 import { handleDatabaseError, type DbErrorMessages } from "../../utils/dbErrorHandler.js";
@@ -56,16 +55,8 @@ export class FigurePhotoService {
             throw new AppError(`Figure with ID ${figureId} does not exist`, 404);
         }
 
-        const arrayBuffer = await file.arrayBuffer();
-        const buffer = Buffer.from(arrayBuffer);
-        const ext = detectImageType(buffer);
-
-        if (!ext) {
-            throw new AppError("Invalid image format. Allowed: jpg, png, webp", 400);
-        }
-
-        const storageKey = `figures/${figureId}/${crypto.randomUUID()}.${ext}`;
-        await savePhoto(storageKey, buffer);
+        // Checks the real image type and writes the file; returns its storage_key
+        const storageKey = await storeUploadedPhoto(`figures/${figureId}`, file);
 
         try {
 
@@ -77,12 +68,8 @@ export class FigurePhotoService {
             return toPhotoResponse(newPhoto);
 
         } catch (error: unknown) {
-
-            try {
-                await deletePhoto(storageKey);
-            } catch (cleanupError) {
-                console.error(`Could not delete orphan photo file "${storageKey}":`, cleanupError);
-            }
+            // The row didn't make it, so the file on disk would be an orphan
+            await discardPhotoFile(storageKey);
             handleDatabaseError(error, UPLOAD_ERRORS);
         }
     }
@@ -110,11 +97,8 @@ export class FigurePhotoService {
             handleDatabaseError(error, DELETE_ERRORS);
         }
 
-        try {
-            await deletePhoto(deletedPhoto.storage_key);
-        } catch (error) {
-            console.error(`Could not delete photo file "${deletedPhoto.storage_key}":`, error);
-        }
+        // Only after COMMIT: if the transaction had failed, the file must still be there
+        await discardPhotoFile(deletedPhoto.storage_key);
         return toPhotoResponse(deletedPhoto);
     }
 

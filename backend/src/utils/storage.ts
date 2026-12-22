@@ -1,6 +1,8 @@
 import { appConfig } from "../config/env.js";
 import { mkdir, writeFile, unlink } from "node:fs/promises";
+import crypto from "node:crypto";
 import path from "node:path";
+import { AppError } from "./AppError.js";
 /**
  * Two different things, kept apart on purpose:
  *  - UPLOADS_DIR:   where the files live ON DISK (backend/uploads by default).
@@ -91,5 +93,35 @@ export async function deletePhoto(storageKey: string): Promise<void> {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
             throw error; // Si es otro error (ej. permisos), sí lo lanzamos
         }
+    }
+}
+
+/**
+ * Shared first half of every photo upload (figure photos, accessory photos):
+ * checks the REAL file type by its first bytes (the browser's MIME type can lie),
+ * saves it as "<folder>/<random uuid>.<ext>" and returns that storage_key.
+ * The caller then INSERTs the row and, if that fails, removes the file with discardPhotoFile.
+ */
+export async function storeUploadedPhoto(folder: string, file: File): Promise<string> {
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const ext = detectImageType(buffer);
+    if (!ext) {
+        throw new AppError("Invalid image format. Allowed: jpg, png, webp", 400);
+    }
+    const storageKey = `${folder}/${crypto.randomUUID()}.${ext}`;
+    await savePhoto(storageKey, buffer);
+    return storageKey;
+}
+
+/**
+ * Removes a photo file when the request must not fail because of it: the DB is already
+ * correct (row deleted, or never inserted), and a leftover file only wastes disk space.
+ * The error is logged so the orphan file can be found and cleaned by hand.
+ */
+export async function discardPhotoFile(storageKey: string): Promise<void> {
+    try {
+        await deletePhoto(storageKey);
+    } catch (error) {
+        console.error(`Could not delete photo file "${storageKey}":`, error);
     }
 }

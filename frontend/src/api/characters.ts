@@ -62,9 +62,9 @@ const mock: CharactersApi = {
       row.name = patch.name.trim();
     }
     if (patch.franchise_id !== undefined && patch.franchise_id !== row.franchise_id) {
-      // Composite FK (character_id, franchise_id) on figures blocks moving a character that has figures
-      if (t.figures.some((f) => f.character_id === id)) {
-        conflict("Cannot move this character to another franchise because it has figures.");
+      // Composite FK (character_id, franchise_id) on figure_characters blocks moving a character that has items
+      if (t.figure_characters.some((l) => l.character_id === id)) {
+        conflict("Cannot move this character to another franchise because figures or accessory packs include it.");
       }
       row.franchise_id = patch.franchise_id;
     }
@@ -76,8 +76,9 @@ const mock: CharactersApi = {
     await latency();
     const t = db();
     const row = t.characters.find((c) => c.id === id) ?? notFound(`Character with ID ${id} does not exist`);
-    if (t.figures.some((f) => f.character_id === id)) {
-      conflict("Cannot delete this character because it still has figures associated with it.");
+    // figure_characters_character_fkey is ON DELETE RESTRICT
+    if (t.figure_characters.some((l) => l.character_id === id)) {
+      conflict("Cannot delete this character because figures or accessory packs still include it.");
     }
     t.characters = t.characters.filter((c) => c.id !== id);
     commit();

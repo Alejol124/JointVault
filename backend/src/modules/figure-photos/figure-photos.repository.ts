@@ -1,4 +1,5 @@
 import pool from "../../database/pool.js";
+import { withTransaction } from "../../database/transaction.js";
 import type { QueryResultRow } from "pg";
 
 // Write model: exactly the columns of figure_photos
@@ -56,13 +57,10 @@ export class FigurePhotoRepository implements IFigurePhotoRepository {
         return result.rows[0] ?? null;
     }
 
+    // BEGIN/COMMIT/ROLLBACK and releasing the connection live in withTransaction;
+    // here only the steps. Every query uses `client`, so all of them are one transaction.
     async updatePrimaryPhoto(photoId: number): Promise<FigurePhoto | null> {
-        const client = await pool.connect();
-        // release(error) tells pg to destroy the connection instead of returning it to the pool
-        let brokenConnection: Error | undefined;
-        try {
-            await client.query("BEGIN");
-
+        return withTransaction(async (client) => {
             const currentResult = await client.query<FigurePhoto>(
                 `SELECT id, figure_id, storage_key, is_primary
                  FROM figure_photos
@@ -73,18 +71,11 @@ export class FigurePhotoRepository implements IFigurePhotoRepository {
 
             const photo = currentResult.rows[0];
 
-            // 1. Si no existe, ROLLBACK y null (el service lo convierte en 404).
-            //    El return pasa igual por el finally, así que la conexión se libera.
-            if (!photo) {
-                await client.query("ROLLBACK");
-                return null;
-            }
+            // 1. Si no existe, null (el service lo convierte en 404). Nada se escribió todavía.
+            if (!photo) return null;
 
-            // 2. Si ya es la principal (idempotencia), COMMIT y devolverla
-            if (photo.is_primary) {
-                await client.query("COMMIT");
-                return photo;
-            }
+            // 2. Si ya es la principal (idempotencia), devolverla tal cual
+            if (photo.is_primary) return photo;
 
             // 3. Quitar marca a la anterior. La figura sale de la propia foto:
             //    la URL solo trae photoId.
@@ -103,31 +94,12 @@ export class FigurePhotoRepository implements IFigurePhotoRepository {
                  RETURNING id, figure_id, storage_key, is_primary;`,
                 [photoId]
             );
-
-            await client.query("COMMIT");
             return result.rows[0] ?? null;
-
-        } catch (error) {
-            // If ROLLBACK itself fails (connection lost), keep the original error:
-            // it's the real cause. That broken connection is then destroyed, not reused.
-            try {
-                await client.query("ROLLBACK");
-            } catch (rollbackError) {
-                brokenConnection = rollbackError as Error;
-            }
-            throw error;
-        } finally {
-            client.release(brokenConnection);
-        }
+        });
     }
 
     async deletePhoto(photoId: number): Promise<FigurePhoto | null> {
-        const client = await pool.connect();
-
-        let brokenConnection: Error | undefined;
-        try {
-            await client.query("BEGIN");
-
+        return withTransaction(async (client) => {
             const currentResult = await client.query<FigurePhoto>(
                 `SELECT id, figure_id, storage_key, is_primary
                  FROM figure_photos
@@ -138,12 +110,8 @@ export class FigurePhotoRepository implements IFigurePhotoRepository {
 
             const photo = currentResult.rows[0];
 
-            // 1. Si no existe, ROLLBACK y null (el service lo convierte en 404).
-            //    El return pasa igual por el finally, así que la conexión se libera.
-            if (!photo) {
-                await client.query("ROLLBACK");
-                return null;
-            }
+            // Si no existe, null (el service lo convierte en 404). Nada se escribió todavía.
+            if (!photo) return null;
 
             await client.query(
                 `DELETE FROM figure_photos
@@ -151,37 +119,23 @@ export class FigurePhotoRepository implements IFigurePhotoRepository {
                 [photoId]
             );
 
+            // Si era la principal, la más antigua que queda pasa a serlo
             if (photo.is_primary) {
                 await client.query(
                     `UPDATE figure_photos
-                SET is_primary = true
-                WHERE id = (
-                SELECT id
-                FROM figure_photos
-                WHERE figure_id = $1
-                ORDER BY id ASC
-                LIMIT 1);`,
+                     SET is_primary = true
+                     WHERE id = (
+                         SELECT id
+                         FROM figure_photos
+                         WHERE figure_id = $1
+                         ORDER BY id ASC
+                         LIMIT 1
+                     );`,
                     [photo.figure_id]
                 );
             }
 
-            await client.query("COMMIT");
             return photo;
-
-        } catch (error) {
-            // If ROLLBACK itself fails (connection lost), keep the original error:
-            // it's the real cause. That broken connection is then destroyed, not reused.
-            try {
-                await client.query("ROLLBACK");
-            } catch (rollbackError) {
-                brokenConnection = rollbackError as Error;
-            }
-            throw error;
-        } finally {
-            client.release(brokenConnection);
-        }
-
+        });
     }
-
 }
-

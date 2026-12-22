@@ -7,10 +7,11 @@ import { franchisesApi } from "../api/franchises";
 import { FigureCard } from "../components/figures";
 import { EmptyState, EnumSelect, ErrorState, Field, Loading, PageHeader } from "../components/ui";
 import { useAsync } from "../hooks/useAsync";
-import { ACQUISITION_STATUS, COMMERCIAL_STATUS, PRIORITY, type AcquisitionStatus, type CommercialStatus, type Priority } from "../lib/enums";
+import { ACQUISITION_STATUS, COMMERCIAL_STATUS, ITEM_TYPE, PRIORITY, type AcquisitionStatus, type CommercialStatus, type ItemType, type Priority } from "../lib/enums";
 import type { FigureFilters } from "../types/domain";
 
 const SORTS: { value: NonNullable<FigureFilters["sort"]>; label: string }[] = [
+  { value: "acquired", label: "Recently acquired" },
   { value: "newest", label: "Recently added" },
   { value: "name", label: "Name (A–Z)" },
   { value: "release", label: "Release date" },
@@ -18,7 +19,7 @@ const SORTS: { value: NonNullable<FigureFilters["sort"]>; label: string }[] = [
   { value: "priority", label: "Buying order" },
 ];
 
-const FILTER_KEYS = ["q", "franchise_id", "character_id", "product_line_id", "arc_id", "commercial_status", "acquisition_status", "purchase_priority", "archived"];
+const FILTER_KEYS = ["q", "item_type", "franchise_id", "character_id", "product_line_id", "arc_id", "commercial_status", "acquisition_status", "purchase_priority", "archived"];
 
 function num(value: string | null): number | undefined {
   return value ? Number(value) : undefined;
@@ -30,6 +31,7 @@ export function Catalog() {
 
   const filters: FigureFilters = {
     q: params.get("q") ?? undefined,
+    item_type: (params.get("item_type") as ItemType) || undefined,
     franchise_id: num(params.get("franchise_id")),
     character_id: num(params.get("character_id")),
     product_line_id: num(params.get("product_line_id")),
@@ -38,7 +40,7 @@ export function Catalog() {
     acquisition_status: (params.get("acquisition_status") as AcquisitionStatus) || undefined,
     purchase_priority: (params.get("purchase_priority") as Priority) || undefined,
     archived: params.get("archived") === "true",
-    sort: (params.get("sort") as FigureFilters["sort"]) || "newest",
+    sort: (params.get("sort") as FigureFilters["sort"]) || "acquired",
   };
 
   const refs = useAsync(
@@ -124,6 +126,9 @@ export function Catalog() {
               </select>
             </Field>
           )}
+          <Field label="Type" htmlFor="f-type">
+            <EnumSelect id="f-type" options={ITEM_TYPE} value={filters.item_type ?? ""} placeholder="Figures and packs" onChange={(v) => update({ item_type: v })} />
+          </Field>
           <Field label="In your hands?" htmlFor="f-acq">
             <EnumSelect id="f-acq" options={ACQUISITION_STATUS} value={filters.acquisition_status ?? ""} placeholder="Any status" onChange={(v) => update({ acquisition_status: v })} />
           </Field>
@@ -154,7 +159,7 @@ export function Catalog() {
                 className="btn btn-sm btn-ghost"
                 onClick={() => {
                   setSearch("");
-                  setParams(new URLSearchParams(filters.sort !== "newest" ? { sort: filters.sort! } : {}), { replace: true });
+                  setParams(new URLSearchParams(filters.sort !== "acquired" ? { sort: filters.sort! } : {}), { replace: true });
                 }}
               >
                 Clear filters
@@ -180,7 +185,7 @@ export function Catalog() {
                 className="btn btn-sm"
                 onClick={() => {
                   setSearch("");
-                  setParams(new URLSearchParams(filters.sort !== "newest" ? { sort: filters.sort! } : {}), { replace: true });
+                  setParams(new URLSearchParams(filters.sort !== "acquired" ? { sort: filters.sort! } : {}), { replace: true });
                 }}
               >
                 Clear filters

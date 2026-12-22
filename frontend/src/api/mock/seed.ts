@@ -8,8 +8,23 @@ import type { Figure } from "../../types/domain";
 import type { Tables } from "./db";
 import { samplePhotos } from "./samplePhotos";
 
-type FigureSeed = Omit<Figure, "id" | "description" | "announcement_date" | "personal_notes" | "is_archived"> &
-  Partial<Pick<Figure, "description" | "announcement_date" | "personal_notes" | "is_archived">>;
+type FigureSeed = Omit<Figure, "id" | "item_type" | "description" | "announcement_date" | "acquisition_date" | "personal_notes" | "is_archived"> &
+  Partial<Pick<Figure, "item_type" | "description" | "announcement_date" | "acquisition_date" | "personal_notes" | "is_archived">> &
+  // Seed-only shorthand: a figure lists one character_id, an accessory pack several character_ids.
+  // createSeed turns them into rows of figure_characters.
+  ({ character_id: number } | { character_ids: number[] });
+
+/** Day each owned sample figure was paid for: the same day as its "purchase" expense below. */
+const PAID_ON: Record<number, string> = {
+  1: "2026-01-14",
+  2: "2026-02-20",
+  5: "2026-03-08",
+  13: "2026-04-11",
+  10: "2026-05-03",
+  12: "2026-06-21",
+  6: "2026-10-29",
+  11: "2026-11-12",
+};
 
 const figures: FigureSeed[] = [
   {
@@ -91,7 +106,23 @@ const figures: FigureSeed[] = [
     commercial_status: "Preventa disponible", acquisition_status: "Deseada", release_year: 2027, release_month: 4,
     estimated_price: 320000, purchase_priority: "Media", purchase_order: 6,
   },
+  // Accessory packs: one catalog item for several characters
+  {
+    name: "Straw Hat Pirates option parts set", item_type: "Set de accesorios", franchise_id: 1, character_ids: [1, 2, 3, 4],
+    product_line_id: 1, arc_id: 3, commercial_status: "Disponible", acquisition_status: "Deseada", release_year: 2024, release_month: 5,
+    estimated_price: 180000, purchase_priority: "Media", purchase_order: 7,
+  },
+  {
+    name: "Gon & Killua option parts set", item_type: "Set de accesorios", franchise_id: 3, character_ids: [8, 9],
+    product_line_id: 3, arc_id: null, commercial_status: "Anunciada", acquisition_status: "Deseada", announcement_date: "2026-10-02",
+    release_year: null, release_month: null, estimated_price: 95000, purchase_priority: "Baja", purchase_order: null,
+  },
 ];
+
+/** Characters of each seed item, by its position + 1 (= its id). */
+function seedCharacterIds(f: FigureSeed): number[] {
+  return "character_ids" in f ? f.character_ids : [f.character_id];
+}
 
 export function createSeed(): Tables {
   return {
@@ -136,14 +167,20 @@ export function createSeed(): Tables {
       { id: 8, arc_name: "Mugen Train", sort_order: 1, franchise_id: 6 },
       { id: 9, arc_name: "Entertainment District", sort_order: 2, franchise_id: 6 },
     ],
-    figures: figures.map((f, i) => ({
-      description: null,
-      announcement_date: null,
-      personal_notes: null,
-      is_archived: false,
-      ...f,
-      id: i + 1,
-    })),
+    figures: figures.map((seed, i) => {
+      const { character_id: _one, character_ids: _many, ...f } = seed as FigureSeed & { character_id?: number; character_ids?: number[] };
+      return {
+        item_type: "Figura" as const,
+        description: null,
+        announcement_date: null,
+        acquisition_date: PAID_ON[i + 1] ?? null,
+        personal_notes: null,
+        is_archived: false,
+        ...f,
+        id: i + 1,
+      };
+    }),
+    figure_characters: figures.flatMap((f, i) => seedCharacterIds(f).map((character_id) => ({ figure_id: i + 1, character_id }))),
     figure_photos: samplePhotos(figures.map((_, i) => i + 1)),
     figure_accessories: [
       { id: 1, figure_id: 1, name: "Gomu Gomu effect set", type: "Efectos", purchase_date: "2026-01-28", price: 85000, status: "En uso", store_url: null },
@@ -154,6 +191,7 @@ export function createSeed(): Tables {
       { id: 6, figure_id: 12, name: "Pochita", type: "Figura adicional", purchase_date: null, price: null, status: "En uso", store_url: null },
       { id: 7, figure_id: 12, name: "Alternate grin face", type: "Rostro", purchase_date: null, price: null, status: "Almacenado", store_url: null },
     ],
+    accessories_photos: [],
     funding_sources: [
       { id: 1, name: "Cash", kind: "cash" },
       { id: 2, name: "Bank account 1", kind: "bank" },
